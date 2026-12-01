@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Merch Financial Tool</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2430;--mute:#667085;--line:#e2e6ec;--brand:#0b5fff;--ok:#12805c;--bad:#c4320a;--warn:#b54708;--warnbg:#fffaeb;--hl:#eef4ff}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#171d27;--ink:#e8ecf2;--mute:#93a0b5;--line:#2a3340;--brand:#6ea0ff;--ok:#4cc79a;--bad:#ff8a65;--warn:#f5b660;--warnbg:#2b2417;--hl:#1b2638}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,Segoe UI,sans-serif}
+header{padding:14px 20px;background:var(--card);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:18px;margin:0}h2{font-size:14px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.layout{display:grid;grid-template-columns:320px 1fr;gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}
+select,input[type=text],input[type=number]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;border:0;border-radius:6px;padding:8px 14px;cursor:pointer;background:var(--brand);color:#fff;font-weight:600}
+button.sec{background:transparent;color:var(--brand);border:1px solid var(--brand)}
+button.chip{padding:3px 9px;font-size:12px;font-weight:500;margin:2px 3px 2px 0}
+button:disabled{opacity:.45;cursor:not-allowed}
+.tree{max-height:340px;overflow:auto;font-size:13px}
+.tree div{padding:1px 0}.l1{margin-left:0;font-weight:600}.l2{margin-left:18px}.l3{margin-left:36px}
+.tree label{display:inline;color:var(--ink);font-size:13px;margin-left:4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi .v{font-size:20px;font-weight:650}.kpi .l{font-size:12px;color:var(--mute)}
+.scroll{overflow:auto;max-height:520px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:var(--card);text-align:right;color:var(--mute);font-weight:600;z-index:1}
+th:first-child,td:first-child{text-align:left}
+td{text-align:right;font-variant-numeric:tabular-nums}
+tr.tot td{font-weight:700;background:var(--hl)}
+td input{width:96px;text-align:right;padding:3px 5px}
+td.calc{color:var(--mute)}
+.stale{background:var(--warnbg);color:var(--warn);padding:8px 12px;border-radius:8px;margin-bottom:12px}
+.note{font-size:12px;color:var(--mute)}
+.neg{color:var(--bad)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.hidden{display:none}
+code{background:var(--bg);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Merchandising Financial Tool <span class="note">· amounts in Rp million</span></h1>
+  <div class="note">Select period and hierarchy → Calculate → Export to Excel</div>
+</header>
+
+<div class="layout">
+<aside>
+  <div class="card">
+    <h2>Calendar</h2>
+    <div class="row2">
+      <div><label>From month</label><select id="from"></select></div>
+      <div><label>To month</label><select id="to"></select></div>
+    </div>
+    <div id="presets" style="margin-top:8px"></div>
+    <div class="note" id="periodinfo"></div>
+  </div>
+
+  <div class="card">
+    <h2>Product hierarchy</h2>
+    <div class="row2" style="margin-bottom:8px">
+      <div><label>Report level</label>
+        <select id="level"><option value="div">Division</option><option value="dept" selected>Department</option><option value="cls">Class</option></select></div>
+      <div><label>Time split</label>
+        <select id="split"><option value="total">Total period</option><option value="month">By month</option></select></div>
+    </div>
+    <div class="tree" id="tree"></div>
+    <div style="margin-top:6px"><button class="chip sec" id="all">Select all</button><button class="chip sec" id="none">Clear</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Measures</h2>
+    <div class="note">
+      <b>Inputs:</b> Net Sales, Purchase (and Beginning Stock for the first month).<br>
+      <b>Formulas:</b> Gross Sales = Net Sales ÷ (1 − Markdown %); Markdown = Gross − Net; Ending Stock = Beginning + Purchase − Net Sales − Markdown; Gross Margin = Net Sales × (1 − Cost %); GM % = GM ÷ Net Sales.<br>
+      Markdown % and Cost % are assumptions set in Data inputs.<br>
+      Beginning stock of later months rolls forward from the prior month's ending stock.<br>
+      <b>Forward cover (weeks)</b>: ending stock is run down against the following months' sales (forecast if entered, else the actual net sales of those months); if none exist, it uses the period's average daily net sales.
+    </div>
+  </div>
+</aside>
+
+<main>
+  <div class="bar">
+    <button id="calc">Calculate</button>
+    <button class="sec" id="export" disabled>Export to Excel</button>
+    <button class="sec" id="csvout">Download data CSV</button>
+    <label class="sec" style="margin:0"><span class="note">Import data CSV</span> <input type="file" id="csvin" accept=".csv,.txt"></label>
+    <span class="note">Ctrl+Enter = Calculate</span>
+  </div>
+  <div id="stale" class="stale hidden">Selection or data changed. Press <b>Calculate</b> to refresh the results.</div>
+  <div id="msg" class="stale hidden"></div>
+
+  <div id="results" class="hidden">
+    <div class="kpis" id="kpis"></div>
+    <div class="card"><div class="scroll" id="table"></div>
+      <p class="note" id="foot"></p></div>
+  </div>
+  <div id="empty" class="card note">No results yet. Choose a period and product hierarchy, then press <b>Calculate</b>.</div>
+
+  <details class="card">
+    <summary><b>Data inputs</b> (editable · import a CSV to replace)</summary>
+    <p class="note">CSV columns: <code>division, department, class, month (YYYY-MM), net_sales, purchase, beginning_stock, markdown_pct, cost_pct, forecast_net_sales</code>. Net sales and purchase are the inputs; beginning stock is only needed for the first month of each class. Markdown % (of gross sales) and cost % (of net sales) are assumptions used to derive gross sales, markdown and gross margin. Rows with only <code>forecast_net_sales</code> are forecast months used for forward cover. Sample data is illustrative.</p>
+    <div class="scroll" id="data"></div>
+  </details>
+</main>
+</div>
+
+<script>
+"use strict";
+/* ================= data ================= */
+const $ = id => document.getElementById(id);
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const mLabel = m => MON[+m.slice(5)-1]+" "+m.slice(0,4);
+const dim = m => new Date(+m.slice(0,4), +m.slice(5), 0).getDate();
+const fmt = n => n==null?"–":Math.round(n).toLocaleString("id-ID");
+const fmtPct = n => n==null?"–":(n*100).toLocaleString("id-ID",{minimumFractionDigits:1,maximumFractionDigits:1})+"%";
+const fmt1 = n => n==null?"n/a":n.toLocaleString("id-ID",{minimumFractionDigits:1,maximumFractionDigits:1});
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let ROWS = []; // {div,dept,cls,month,net,purchase,beg,mdp,cp,fc}
+function sampleData(){
+  const H = [
+    ["Men","Tops",["T-Shirts","Shirts"]],["Men","Bottoms",["Jeans","Chinos"]],
+    ["Ladies","Dresses",["Casual Dress","Party Dress"]],["Ladies","Outerwear",["Jackets","Cardigans"]],
+    ["Kids","Sets",["Boys Set","Girls Set"]]];
+  const out=[]; let n=0;
+  for(const [div,dept,cls] of H) for(const c of cls){
+    n++; const base=900+((n*377)%1700), mdr=0.08+((n*13)%15)/100, cr=0.54+((n*7)%9)/100;
+    let stock=base*(2.1+(n%3)*0.3);
+    for(let mo=1;mo<=18;mo++){
+      const y=mo<=12?2026:2027, mm=((mo-1)%12)+1, month=`${y}-${String(mm).padStart(2,"0")}`;
+      const seas=1+0.25*Math.sin((mm-3)/12*2*Math.PI)+(mm===12||mm===3?0.18:0);
+      if(mo<=12){
+        const mdp=Math.round(mdr*(mm===12||mm===6?1.4:1)*1000)/10;
+        const net=Math.round(base*seas*(1+((mo*n)%5-2)/40)*(1-mdp/100));
+        const purchase=Math.round(net/(1-mdp/100)*(0.98+((mo+n)%5)/25));
+        out.push({div,dept,cls:c,month,net,purchase,beg:mo===1?Math.round(stock):null,mdp,cp:Math.round(cr*1000)/10,fc:null});
+      } else out.push({div,dept,cls:c,month,net:null,purchase:null,beg:null,mdp:null,cp:null,fc:Math.round(base*seas*(1-mdr)*1.05)});
+    }
+  }
+  return out;
+}
+ROWS = sampleData();
+
+/* ================= model ================= */
+let CL, MONTHS, ACT; // classes, all months, actual months
+function build(){
+  const map=new Map();
+  for(const r of ROWS){
+    const k=[r.div,r.dept,r.cls].join("|");
+    if(!map.has(k)) map.set(k,{key:k,div:r.div,dept:r.dept,cls:r.cls,rows:new Map(),calc:new Map()});
+    map.get(k).rows.set(r.month,r);
+  }
+  CL=[...map.values()].sort((a,b)=>a.key.localeCompare(b.key));
+  MONTHS=[...new Set(ROWS.map(r=>r.month))].sort();
+  ACT=[...new Set(ROWS.filter(r=>r.net!=null).map(r=>r.month))].sort();
+  for(const c of CL){
+    const ms=[...c.rows.keys()].filter(m=>c.rows.get(m).net!=null).sort();
+    let beg=null;
+    for(const m of ms){
+      const r=c.rows.get(m);
+      if(beg==null) beg=+r.beg||0;
+      const net=+r.net||0, pu=+r.purchase||0, mdp=Math.min(99.9,Math.max(0,+r.mdp||0)), cp=+r.cp||0;
+      const gross=net/(1-mdp/100), md=gross-net, cogs=net*cp/100, end=beg+pu-net-md;
+      c.calc.set(m,{gross,md,net,pu,beg,end,cogs});
+      beg=end;
+    }
+  }
+}
+function salesFor(c,m){
+  const r=c.rows.get(m); if(r&&r.fc!=null&&r.fc!=="") return +r.fc;
+  const k=c.calc.get(m); return k?k.net:null;
+}
+function cover(classes,endMonth,endStock,fallbackDaily){
+  if(!(endStock>0)) return 0;
+  const idx=MONTHS.indexOf(endMonth), fut=[];
+  for(let i=idx+1;i<MONTHS.length;i++){
+    let s=0,any=false;
+    for(const c of classes){const v=salesFor(c,MONTHS[i]);if(v!=null){s+=v;any=true}}
+    if(!any)break; fut.push([MONTHS[i],s]);
+  }
+  let rem=endStock,days=0;
+  if(fut.length){
+    for(const [m,s] of fut){
+      if(s<=0){days+=dim(m);continue}
+      if(rem>=s){rem-=s;days+=dim(m)} else {days+=dim(m)*rem/s;rem=0;break}
+    }
+    if(rem>0){const [m,s]=fut[fut.length-1];const dr=s/dim(m);if(dr>0)days+=rem/dr;else return null}
+  } else if(fallbackDaily>0) days=endStock/fallbackDaily; else return null;
+  return days/7;
+}
+function metrics(classes,months){
+  const first=months[0], last=months[months.length-1];
+  let gross=0,md=0,pu=0,cogs=0,beg=0,end=0;
+  for(const c of classes){
+    for(const m of months){const k=c.calc.get(m);if(k){gross+=k.gross;md+=k.md;pu+=k.pu;cogs+=k.cogs}}
+    const f=c.calc.get(first),l=c.calc.get(last); if(f)beg+=f.beg; if(l)end+=l.end;
+  }
+  const net=gross-md, gm=net-cogs, days=months.reduce((s,m)=>s+dim(m),0);
+  return {gross,md,net,pu,beg,end,cogs,gm,gmp:net?gm/net:null,cover:cover(classes,last,end,net/days)};
+}
+
+/* ================= selection state ================= */
+let selected=new Set(), dirty=true, last=null;
+function setDirty(){dirty=true;$("stale").classList.toggle("hidden",!last)}
+function initCalendar(){
+  const o=ACT.map(m=>`<option value="${m}">${mLabel(m)}</option>`).join("");
+  $("from").innerHTML=o;$("to").innerHTML=o;
+  $("from").value=ACT[0];$("to").value=ACT[ACT.length-1];
+  const yr=ACT[ACT.length-1].slice(0,4), p=[];
+  const add=(n,a,b)=>p.push(`<button class="chip sec" data-a="${a}" data-b="${b}">${n}</button>`);
+  add("Full period",ACT[0],ACT[ACT.length-1]);
+  add("Last 3M",ACT[Math.max(0,ACT.length-3)],ACT[ACT.length-1]);
+  add("Last 6M",ACT[Math.max(0,ACT.length-6)],ACT[ACT.length-1]);
+  [["Q1","01","03"],["Q2","04","06"],["Q3","07","09"],["Q4","10","12"],["H1","01","06"],["H2","07","12"]].forEach(([n,a,b])=>{
+    if(ACT.includes(`${yr}-${a}`)&&ACT.includes(`${yr}-${b}`)) add(`${n} ${yr}`,`${yr}-${a}`,`${yr}-${b}`)});
+  $("presets").innerHTML=p.join("");
+  $("presets").querySelectorAll("button").forEach(b=>b.onclick=()=>{$("from").value=b.dataset.a;$("to").value=b.dataset.b;periodInfo();setDirty()});
+  periodInfo();
+}
+function period(){
+  let a=$("from").value,b=$("to").value; if(a>b)[a,b]=[b,a];
+  return ACT.filter(m=>m>=a&&m<=b);
+}
+function periodInfo(){const p=period();$("periodinfo").textContent=p.length?`${mLabel(p[0])} – ${mLabel(p[p.length-1])} · ${p.length} month(s), ${p.reduce((s,m)=>s+dim(m),0)} days`:"No months selected"}
+$("from").onchange=$("to").onchange=()=>{periodInfo();setDirty()};
+
+function renderTree(){
+  const divs=[...new Set(CL.map(c=>c.div))];
+  let h="";
+  const st=prefix=>{const ks=CL.filter(c=>c.key===prefix||c.key.startsWith(prefix+"|")),n=ks.filter(c=>selected.has(c.key)).length;return n===0?0:n===ks.length?1:2};
+  const cb=(k,txt,cls)=>{const s=st(k);return `<div class="${cls}"><input type="checkbox" data-k="${esc(k)}" ${s===1?"checked":""} data-ind="${s===2}"><label>${esc(txt)}</label></div>`};
+  for(const d of divs){
+    h+=cb(d,d,"l1");
+    for(const p of [...new Set(CL.filter(c=>c.div===d).map(c=>c.dept))]){
+      h+=cb(d+"|"+p,p,"l2");
+      for(const c of CL.filter(c=>c.div===d&&c.dept===p)) h+=cb(c.key,c.cls,"l3");
+    }
+  }
+  $("tree").innerHTML=h;
+  $("tree").querySelectorAll("input").forEach(i=>{
+    i.indeterminate=i.dataset.ind==="true";
+    i.onchange=()=>{
+      const k=i.dataset.k;
+      CL.filter(c=>c.key===k||c.key.startsWith(k+"|")).forEach(c=>i.checked?selected.add(c.key):selected.delete(c.key));
+      renderTree();setDirty();
+    };
+  });
+}
+$("all").onclick=()=>{CL.forEach(c=>selected.add(c.key));renderTree();setDirty()};
+$("none").onclick=()=>{selected.clear();renderTree();setDirty()};
+$("level").onchange=$("split").onchange=setDirty;
+
+/* ================= calculate ================= */
+function calculate(){
+  const msg=$("msg");msg.classList.add("hidden");
+  const months=period(), cls=CL.filter(c=>selected.has(c.key)), level=$("level").value, split=$("split").value;
+  if(!months.length||!cls.length){msg.textContent=!months.length?"Select a valid period.":"Select at least one hierarchy node.";msg.classList.remove("hidden");return}
+  const groups=new Map();
+  for(const c of cls){
+    const g=level==="div"?c.div:level==="dept"?c.div+" › "+c.dept:c.div+" › "+c.dept+" › "+c.cls;
+    if(!groups.has(g))groups.set(g,[]);groups.get(g).push(c);
+  }
+  const rows=[];
+  for(const [label,list] of [...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0]))){
+    if(split==="month") months.forEach(m=>rows.push({label,month:m,...metrics(list,[m])}));
+    else rows.push({label,...metrics(list,months)});
+  }
+  let totals=[];
+  if(split==="month") months.forEach(m=>totals.push({label:"TOTAL",month:m,...metrics(cls,[m])}));
+  else totals.push({label:"TOTAL",...metrics(cls,months)});
+  last={rows,totals,months,level,split,selectedCount:cls.length,
+        sel:[...groups.keys()],ts:new Date()};
+  dirty=false;render();
+}
+function render(){
+  $("stale").classList.add("hidden");$("empty").classList.add("hidden");$("results").classList.remove("hidden");$("export").disabled=false;
+  const t=last.totals.length===1?last.totals[0]:metrics(CL.filter(c=>selected.has(c.key)),last.months);
+  const k=(v,l,c)=>`<div class="kpi"><div class="v ${c||""}">${v}</div><div class="l">${l}</div></div>`;
+  $("kpis").innerHTML=k(fmt(t.beg),"Beginning Stock")+k(fmt(t.net),"Net Sales")+k(fmt(t.gross),"Gross Sales")+k(fmt(t.md),"Markdown")+k(fmt(t.pu),"Purchase")+k(fmt(t.end),"Ending Stock")+k(fmt(t.gm),"Gross Margin")+k(fmtPct(t.gmp),"GM %")+k(fmt1(t.cover)+" wks","Forward Cover");
+  const mc=last.split==="month";
+  const head=`<tr><th>${last.level==="div"?"Division":last.level==="dept"?"Division › Department":"Division › Dept › Class"}</th>${mc?"<th>Month</th>":""}<th>Beginning Stock</th><th>Net Sales</th><th>Gross Sales</th><th>Markdown</th><th>Purchase</th><th>Ending Stock</th><th>Gross Margin</th><th>GM %</th><th>Fwd Cover (wks)</th></tr>`;
+  const line=(r,cls)=>`<tr class="${cls||""}"><td>${esc(r.label)}</td>${mc?`<td style="text-align:right">${mLabel(r.month)}</td>`:""}<td>${fmt(r.beg)}</td><td>${fmt(r.net)}</td><td>${fmt(r.gross)}</td><td>${fmt(r.md)}</td><td>${fmt(r.pu)}</td><td>${fmt(r.end)}</td><td class="${r.gm<0?"neg":""}">${fmt(r.gm)}</td><td>${fmtPct(r.gmp)}</td><td>${fmt1(r.cover)}</td></tr>`;
+  $("table").innerHTML=`<table><thead>${head}</thead><tbody>${last.rows.map(r=>line(r)).join("")}${last.totals.map(r=>line(r,"tot")).join("")}</tbody></table>`;
+  $("foot").textContent=`Period ${mLabel(last.months[0])} – ${mLabel(last.months[last.months.length-1])} · ${last.selectedCount} class(es) · Rp million · calculated ${wib(last.ts)}. Forward cover uses forecast net sales where entered, otherwise the actual net sales of the following months, otherwise the period's average daily net sales.`;
+}
+function wib(d){const x=new Date(d.getTime()+7*36e5),p=n=>String(n).padStart(2,"0");return `${x.getUTCFullYear()}-${p(x.getUTCMonth()+1)}-${p(x.getUTCDate())} ${p(x.getUTCHours())}:${p(x.getUTCMinutes())} WIB`}
+$("calc").onclick=calculate;
+addEventListener("keydown",e=>{if(e.ctrlKey&&e.key==="Enter")calculate()});
+
+/* ================= data table / csv ================= */
+function renderData(){
+  const first=new Set(CL.map(c=>c.key+"|"+[...c.rows.keys()].filter(m=>c.rows.get(m).net!=null).sort()[0]));
+  const inp=(r,f,dis)=>`<td><input type="number" data-i="${ROWS.indexOf(r)}" data-f="${f}" value="${r[f]??""}" ${dis?"disabled":""}></td>`;
+  $("data").innerHTML=`<table><thead><tr><th>Division</th><th>Dept</th><th>Class</th><th>Month</th><th>Net Sales (input)</th><th>Purchase (input)</th><th>Beg. Stock (first month)</th><th>Markdown % of gross (assumption)</th><th>Cost % of net sales (assumption)</th><th>Forecast Net Sales</th></tr></thead><tbody>${
+    ROWS.map(r=>{const isF=first.has(r.div+"|"+r.dept+"|"+r.cls+"|"+r.month),act=r.net!=null;
+      return `<tr><td>${esc(r.div)}</td><td>${esc(r.dept)}</td><td>${esc(r.cls)}</td><td style="text-align:right">${mLabel(r.month)}</td>${inp(r,"net",!act)}${inp(r,"purchase",!act)}${inp(r,"beg",!isF)}${inp(r,"mdp",!act)}${inp(r,"cp",!act)}${inp(r,"fc",false)}</tr>`}).join("")}</tbody></table>`;
+  $("data").querySelectorAll("input").forEach(i=>i.onchange=()=>{
+    ROWS[+i.dataset.i][i.dataset.f]=i.value===""?null:+i.value;build();setDirty();
+  });
+}
+function parseCSV(text){
+  const rows=[];let cur=[],f="",q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c=='"'){if(text[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c=='"')q=true;else if(c==","){cur.push(f);f=""}
+    else if(c=="\n"||c=="\r"){if(c=="\r"&&text[i+1]=="\n")i++;cur.push(f);f="";if(cur.some(x=>x!==""))rows.push(cur);cur=[]}
+    else f+=c}
+  cur.push(f);if(cur.some(x=>x!==""))rows.push(cur);return rows;
+}
+$("csvin").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;const rd=new FileReader();
+  rd.onload=()=>{
+    try{
+      const t=parseCSV(rd.result),h=t[0].map(x=>x.trim().toLowerCase().replace(/\s+/g,"_"));
+      const need=["division","department","class","month"];
+      if(need.some(n=>!h.includes(n))) throw new Error("missing columns: "+need.filter(n=>!h.includes(n)).join(", "));
+      const num=v=>v==null||String(v).trim()===""?null:Number(String(v).replace(/[^\d.-]/g,""));
+      const nr=t.slice(1).map(r=>{const o=Object.fromEntries(h.map((k,i)=>[k,r[i]]));
+        return {div:o.division.trim(),dept:o.department.trim(),cls:o.class.trim(),month:o.month.trim().slice(0,7),net:num(o.net_sales),purchase:num(o.purchase),beg:num(o.beginning_stock),mdp:num(o.markdown_pct),cp:num(o.cost_pct),fc:num(o.forecast_net_sales)}});
+      if(!nr.length||nr.some(r=>!/^\d{4}-\d{2}$/.test(r.month))) throw new Error("no rows or month not in YYYY-MM format");
+      ROWS=nr;selected.clear();last=null;$("results").classList.add("hidden");$("empty").classList.remove("hidden");$("export").disabled=true;
+      build();initCalendar();CL.forEach(c=>selected.add(c.key));renderTree();renderData();
+    }catch(err){$("msg").textContent="Import failed: "+err.message;$("msg").classList.remove("hidden")}
+  };rd.readAsText(f);
+};
+$("csvout").onclick=()=>{
+  const cols=["division","department","class","month","net_sales","purchase","beginning_stock","markdown_pct","cost_pct","forecast_net_sales"];
+  const q=v=>v==null?"":/[",\n]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v;
+  const csv=[cols.join(",")].concat(ROWS.map(r=>[r.div,r.dept,r.cls,r.month,r.net,r.purchase,r.beg,r.mdp,r.cp,r.fc].map(q).join(","))).join("\r\n");
+  download(new Blob([csv],{type:"text/csv"}),"merch-data.csv");
+};
+function download(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove()}
+
+/* ================= xlsx writer (no libraries) ================= */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=b=>{let c=~0;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(~c)>>>0};
+function zip(files){
+  const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+  const u16=(v,n)=>{v.push(n&255,(n>>8)&255)},u32=(v,n)=>{v.push(n&255,(n>>8)&255,(n>>16)&255,(n>>>24)&255)};
+  for(const f of files){
+    const nm=enc.encode(f.name),d=enc.encode(f.data),crc=crc32(d),h=[];
+    u32(h,0x04034b50);u16(h,20);u16(h,0x0800);u16(h,0);u16(h,0);u16(h,33);u32(h,crc);u32(h,d.length);u32(h,d.length);u16(h,nm.length);u16(h,0);
+    parts.push(new Uint8Array(h),nm,d);
+    const c=[];u32(c,0x02014b50);u16(c,20);u16(c,20);u16(c,0x0800);u16(c,0);u16(c,0);u16(c,33);u32(c,crc);u32(c,d.length);u32(c,d.length);u16(c,nm.length);u16(c,0);u16(c,0);u16(c,0);u16(c,0);u32(c,0);u32(c,off);
+    cen.push(new Uint8Array(c),nm);
+    off+=h.length+nm.length+d.length;
+  }
+  const csz=cen.reduce((s,a)=>s+a.length,0),e=[];
+  u32(e,0x06054b50);u16(e,0);u16(e,0);u16(e,files.length);u16(e,files.length);u32(e,csz);u32(e,off);u16(e,0);
+  return new Blob([...parts,...cen,new Uint8Array(e)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+const colL=i=>{let s="";i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+const xe=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+/* styles: 0 normal,1 header,2 #,##0,3 0.0%,4 0.0,5 bold #,##0,6 bold %,7 bold text,8 bold 0.0,9 title */
+function sheetXml(rows,widths){
+  let x=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0">${rows.hdr?`<pane ySplit="${rows.hdr}" topLeftCell="A${rows.hdr+1}" activePane="bottomLeft" state="frozen"/>`:""}</sheetView></sheetViews><cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>`;
+  rows.forEach((r,ri)=>{
+    x+=`<row r="${ri+1}">`;
+    r.forEach((c,ci)=>{
+      if(c==null)return;const ref=colL(ci)+(ri+1);
+      if(typeof c==="string") x+=`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xe(c)}</t></is></c>`;
+      else if(c.t==="s") x+=`<c r="${ref}" s="${c.s||0}" t="inlineStr"><is><t xml:space="preserve">${xe(c.v)}</t></is></c>`;
+      else{
+        const v=c.v==null||!isFinite(c.v)?"":c.v;
+        x+=`<c r="${ref}" s="${c.s||0}">${c.f?`<f>${xe(c.f)}</f>`:""}${v===""?"":`<v>${v}</v>`}</c>`;
+      }
+    });
+    x+=`</row>`;
+  });
+  return x+`</sheetData></worksheet>`;
+}
+function exportXlsx(){
+  if(!last)return;
+  const mc=last.split==="month",f0=mc?2:1;
+  const L=o=>colL(f0+o); // column letter for measure offset
+  const N=(v,s,f)=>({v,s,f});
+  const hdr=[{t:"s",v:last.level==="div"?"Division":last.level==="dept"?"Division > Department":"Division > Department > Class",s:1}];
+  if(mc)hdr.push({t:"s",v:"Month",s:1});
+  ["Beginning Stock","Net Sales","Gross Sales","Markdown","Purchase","Ending Stock","Gross Margin","GM %","Forward Cover (weeks)"].forEach(h=>hdr.push({t:"s",v:h,s:1}));
+  const data=[hdr];
+  const mk=(r,rn,bold)=>{
+    const row=[bold?{t:"s",v:r.label,s:7}:r.label];
+    if(mc)row.push(bold?{t:"s",v:mLabel(r.month),s:7}:mLabel(r.month));
+    const n=bold?5:2,p=bold?6:3,w=bold?8:4;
+    // inputs: beg, net, purchase. Formulas: gross = net+markdown; ending = beg+purchase-net-markdown; GM% = GM/net.
+    row.push(N(r.beg,n),N(r.net,n),N(r.gross,n,`${L(1)}${rn}+${L(3)}${rn}`),N(r.md,n),N(r.pu,n),
+      N(r.end,n,`${L(0)}${rn}+${L(4)}${rn}-${L(1)}${rn}-${L(3)}${rn}`),
+      N(r.gm,n),N(r.gmp,p,`IF(${L(1)}${rn}=0,0,${L(6)}${rn}/${L(1)}${rn})`),N(r.cover,w));
+    return row;
+  };
+  last.rows.forEach(r=>data.push(mk(r,data.length+1,false)));
+  const a=2,b=data.length;
+  last.totals.forEach(t=>{
+    const rn=data.length+1,row=mk(t,rn,true);
+    if(!mc){ // total row sums the detail rows
+      [0,1,3,4,6].forEach(o=>row[f0+o].f=`SUM(${L(o)}${a}:${L(o)}${b})`);
+    }else{ // monthly: sum rows for the same month
+      const mcol=colL(1);
+      [0,1,3,4,6].forEach(o=>row[f0+o].f=`SUMIF($${mcol}$${a}:$${mcol}$${b},$${mcol}${rn},${L(o)}$${a}:${L(o)}$${b})`);
+    }
+    data.push(row);
+  });
+  data.hdr=1;
+  const sel=new Set([...selected]);
+  const P=[["Merchandising Financial Tool – export"],[],
+    ["Period",`${mLabel(last.months[0])} – ${mLabel(last.months[last.months.length-1])}`],
+    ["Months in period",last.months.length],
+    ["Report level",last.level==="div"?"Division":last.level==="dept"?"Department":"Class"],
+    ["Time split",mc?"By month":"Total period"],
+    ["Classes included",sel.size],
+    ["Units","Rp million"],
+    ["Calculated",wib(last.ts)],[],
+    ["Definitions"],
+    ["Inputs","Net Sales, Purchase, and Beginning Stock (first month only). Everything else is calculated."],
+    ["Assumptions","Markdown % of gross sales and cost % of net sales, set per class/month in the tool's data inputs"],
+    ["Gross Sales","Net Sales ÷ (1 − Markdown %)"],
+    ["Markdown","Gross Sales − Net Sales"],
+    ["Ending Stock","Beginning Stock + Purchase − Net Sales − Markdown (retail method; later months' beginning stock = prior month's ending stock)"],
+    ["Gross Margin","Net Sales − (Net Sales × Cost %)"],["GM %","Gross Margin ÷ Net Sales"],
+    ["Forward Cover (weeks)","Ending stock run down against following months' sales (forecast if entered, else actual net sales of those months, else period average daily net sales); days ÷ 7"],[],
+    ["Hierarchy nodes included"]].concat(last.sel.map(s=>["",s])).map(r=>r.map(c=>typeof c==="string"&&r[0]===c&&(c==="Merchandising Financial Tool – export"||c==="Definitions"||c==="Hierarchy nodes included")?{t:"s",v:c,s:9}:c));
+  const wbx=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Results" sheetId="1" r:id="rId1"/><sheet name="Parameters" sheetId="2" r:id="rId2"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>`;
+  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="0.0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E9E"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F0FE"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="10"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="3" applyNumberFormat="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="165" applyNumberFormat="1"/><xf numFmtId="3" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" fillId="3" applyFont="1" applyFill="1"/><xf numFmtId="165" fontId="2" fillId="3" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf fontId="2" applyFont="1"/></cellXfs></styleSheet>`;
+  const W="http://schemas.openxmlformats.org/";
+  const files=[
+    {name:"[Content_Types].xml",data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${W}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`},
+    {name:"_rels/.rels",data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${W}package/2006/relationships"><Relationship Id="rId1" Type="${W}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {name:"xl/workbook.xml",data:wbx},
+    {name:"xl/_rels/workbook.xml.rels",data:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${W}package/2006/relationships"><Relationship Id="rId1" Type="${W}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${W}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${W}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+    {name:"xl/styles.xml",data:styles},
+    {name:"xl/worksheets/sheet1.xml",data:sheetXml(data,[44].concat(mc?[11]:[],[16,14,14,14,14,16,14,10,18]))},
+    {name:"xl/worksheets/sheet2.xml",data:sheetXml(Object.assign(P,{hdr:0}),[26,90])}
+  ];
+  const stamp=wib(last.ts).slice(0,10);
+  download(zip(files),`merch-financials_${last.months[0]}_${last.months[last.months.length-1]}_${stamp}.xlsx`);
+}
+$("export").onclick=exportXlsx;
+
+/* ================= init ================= */
+build();initCalendar();CL.forEach(c=>selected.add(c.key));renderTree();renderData();
+window.MT={calculate,metrics,cover,get last(){return last},get CL(){return CL},exportXlsx,zip};
+</script>
+</body>
+</html>

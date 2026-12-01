@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Snake Nokia</title>
+<style>
+:root{--lcd:#9bbc0f;--px:#1f2b0a;--ghost:#8aab0d}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1b2a3a;font-family:system-ui,sans-serif;color:#cfd8e3;touch-action:none}
+.phone{background:linear-gradient(#2f4a6d,#223650);border-radius:46px 46px 60px 60px;padding:26px 24px 30px;width:340px;box-shadow:0 20px 50px #0008,inset 0 2px 4px #fff3}
+.brand{text-align:center;letter-spacing:6px;font-weight:700;font-size:14px;margin-bottom:10px;color:#e7eef7}
+.bezel{background:#0e1722;border-radius:18px;padding:14px;box-shadow:inset 0 3px 8px #000}
+.screen{background:var(--lcd);border-radius:6px;padding:8px;box-shadow:inset 0 0 12px #0006;font-family:"Courier New",monospace;color:var(--px)}
+.hud{display:flex;justify-content:space-between;font-weight:700;font-size:15px;padding:0 2px 4px;border-bottom:2px solid var(--px);margin-bottom:6px}
+canvas{display:block;width:100%;image-rendering:pixelated;background:var(--lcd);border:2px solid var(--px)}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:22px 20px 0}
+.keys button{height:48px;border:0;border-radius:24px;background:linear-gradient(#e8eef5,#aab6c4);font-size:20px;color:#223650;box-shadow:0 3px 0 #6c7a8b;cursor:pointer}
+.keys button:active{transform:translateY(2px);box-shadow:0 1px 0 #6c7a8b}
+.keys .e{visibility:hidden}
+.hint{text-align:center;font-size:12px;margin-top:14px;color:#9fb0c4}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="brand">NOKIA</div>
+  <div class="bezel"><div class="screen">
+    <div class="hud"><span>SCORE <span id="sc">0</span></span><span>LV <span id="lv">5</span></span><span>HI <span id="hi">0</span></span></div>
+    <canvas id="c" width="320" height="240"></canvas>
+  </div></div>
+  <div class="keys">
+    <span class="e"></span><button data-d="U">▲</button><span class="e"></span>
+    <button data-d="L">◀</button><button id="mid">●</button><button data-d="R">▶</button>
+    <span class="e"></span><button data-d="D">▼</button><span class="e"></span>
+  </div>
+  <div class="hint">Arrows / WASD steer · Space start / pause · ↑↓ or +/- set level (1–9) before starting</div>
+</div>
+<script>
+"use strict";
+const C=document.getElementById("c"),x=C.getContext("2d");
+const COLS=20,ROWS=15,S=16,LCD="#9bbc0f",PX="#1f2b0a";
+const V={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]},OPP={U:"D",D:"U",L:"R",R:"L"};
+let snake,dir,queue,food,score,state="ready",timer,speed,bonus,tick=0;
+let hi=0,level=5; try{hi=+localStorage.getItem("nokia_snake_hi")||0;level=+localStorage.getItem("nokia_snake_lv")||5}catch(e){}
+const $=id=>document.getElementById(id);
+$("hi").textContent=hi;
+const speedFor=l=>190-l*15; // level 1 = 175ms/step ... level 9 = 55ms/step
+function setLevel(d){
+  if(state==="run"||state==="pause")return;
+  level=Math.min(9,Math.max(1,level+d));$("lv").textContent=level;
+  try{localStorage.setItem("nokia_snake_lv",level)}catch(e){}
+  draw();
+}
+$("lv").textContent=level;
+
+function reset(){
+  snake=[[8,12],[7,12],[6,12]];dir="R";queue=[];score=0;speed=speedFor(level);bonus=null;
+  $("sc").textContent=0;placeFood();
+}
+function placeFood(){
+  do{food=[Math.floor(Math.random()*COLS),Math.floor(Math.random()*ROWS)]}
+  while(snake.some(s=>s[0]==food[0]&&s[1]==food[1]));
+}
+function cell(cx,cy,hollow){
+  x.fillStyle=PX;x.fillRect(cx*S+1,cy*S+1,S-2,S-2);
+  if(hollow){x.fillStyle=LCD;x.fillRect(cx*S+3,cy*S+3,S-6,S-6)}
+}
+function drawFace(){
+  const [hx,hy]=snake[0],px=hx*S,py=hy*S;
+  // head: full block (no inner gap) so the face reads clearly
+  x.fillStyle=PX;x.fillRect(px,py,S,S);
+  x.fillStyle=LCD;
+  const u=S/10, es=Math.round(3*u), a=Math.round(2*u), b=Math.round(9*u)-es+1;
+  const e={R:[[b,a],[b,b]],L:[[a,a],[a,b]],U:[[a,a],[b,a]],D:[[a,b],[b,b]]}[dir];
+  e.forEach(([ex,ey])=>x.fillRect(px+ex,py+ey,es,es));        // eyes
+  if(tick%2===0){                                             // flicking tongue
+    const [dx,dy]=V[dir],t=Math.round(2*u),c=(S-t)/2;x.fillStyle=PX;
+    x.fillRect(px+c+dx*(S/2+t),py+c+dy*(S/2+t),t,t);
+    x.fillRect(px+c+dx*(S/2+3*t)-(dx?0:t),py+c+dy*(S/2+3*t)-(dy?0:t),t,t);
+    x.fillRect(px+c+dx*(S/2+3*t)+(dx?0:t),py+c+dy*(S/2+3*t)+(dy?0:t),t,t); // forked tip
+  }
+}
+function draw(){
+  x.fillStyle=LCD;x.fillRect(0,0,C.width,C.height);
+  snake.forEach((s,i)=>cell(s[0],s[1],false));
+  drawFace();
+  // food: diamond-ish hollow block like the original
+  cell(food[0],food[1],true);
+  if(state!=="run"){
+    x.fillStyle=LCD;x.fillRect(40,90,240,60);x.strokeStyle=PX;x.lineWidth=2;x.strokeRect(40,90,240,60);
+    x.fillStyle=PX;x.font="bold 16px 'Courier New',monospace";x.textAlign="center";
+    const t={ready:["SNAKE II","SPACE start"],pause:["PAUSED","Press SPACE"],over:["GAME OVER","SPACE retry"]}[state];
+    x.fillText(t[0],160,112);x.font="13px 'Courier New',monospace";x.fillText(t[1],160,128);
+    if(state!=="pause")x.fillText("◀ LEVEL "+level+" ▶  (↑↓)",160,144);
+  }
+}
+function step(){
+  if(queue.length){const d=queue.shift();if(d!==OPP[dir])dir=d}
+  const h=[snake[0][0]+V[dir][0],snake[0][1]+V[dir][1]];
+  const eat=h[0]==food[0]&&h[1]==food[1];
+  const body=eat?snake:snake.slice(0,-1);
+  if(h[0]<0||h[1]<0||h[0]>=COLS||h[1]>=ROWS||body.some(s=>s[0]==h[0]&&s[1]==h[1])) return end();
+  snake.unshift(h);
+  if(eat){score+=level*3+4;$("sc").textContent=score;placeFood()}
+  else snake.pop();
+  tick++;draw();
+}
+function restart(){clearInterval(timer);timer=setInterval(step,speed)}
+function end(){
+  clearInterval(timer);state="over";
+  if(score>hi){hi=score;$("hi").textContent=hi;try{localStorage.setItem("nokia_snake_hi",hi)}catch(e){}}
+  draw();
+}
+function toggle(){
+  if(state==="run"){state="pause";clearInterval(timer);draw()}
+  else{if(state==="over"||state==="ready")reset();state="run";restart();draw()}
+}
+function turn(d){ if(state!=="run")return; const last=queue.length?queue[queue.length-1]:dir; if(d!==last&&d!==OPP[last]&&queue.length<3)queue.push(d) }
+const KEYS={ArrowUp:"U",ArrowDown:"D",ArrowLeft:"L",ArrowRight:"R",w:"U",s:"D",a:"L",d:"R",W:"U",S:"D",A:"L",D:"R"};
+addEventListener("keydown",e=>{
+  if(e.code==="Space"){e.preventDefault();toggle()}
+  else if(e.key==="+"||e.key==="="){setLevel(1)}
+  else if(e.key==="-"){setLevel(-1)}
+  else if(KEYS[e.key]){
+    e.preventDefault();
+    if(state==="run")turn(KEYS[e.key]);
+    else if(KEYS[e.key]==="U")setLevel(1);else if(KEYS[e.key]==="D")setLevel(-1);
+  }
+});
+document.querySelectorAll("[data-d]").forEach(b=>b.addEventListener("pointerdown",e=>{
+  e.preventDefault();const d=b.dataset.d;
+  if(state==="run")turn(d);
+  else if(d==="U")setLevel(1);else if(d==="D")setLevel(-1);
+  else toggle();
+}));
+$("mid").onclick=toggle;
+let t0;
+addEventListener("touchstart",e=>{t0=e.touches[0]},{passive:true});
+addEventListener("touchend",e=>{
+  if(!t0)return;const t=e.changedTouches[0],dx=t.clientX-t0.clientX,dy=t.clientY-t0.clientY;
+  if(Math.max(Math.abs(dx),Math.abs(dy))>25)turn(Math.abs(dx)>Math.abs(dy)?(dx>0?"R":"L"):(dy>0?"D":"U"));
+  t0=null;
+});
+reset();draw();
+</script>
+</body>
+</html>
